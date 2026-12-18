@@ -387,7 +387,7 @@ struct TabletToolState {
     tilt_x: f32,
     tilt_y: f32,
     rotation_deg: f32,
-    in_proximity: bool,
+    position_valid: bool,
     in_contact: bool,
     pending_proximity_in: bool,
     pending_proximity_out: bool,
@@ -2626,22 +2626,11 @@ fn tablet_device_for_tool(tool_type: Option<zwp_tablet_tool_v2::Type>) -> Stylus
     }
 }
 
-fn take_tablet_tool_frame(
-    state: &mut WaylandClientState,
-    tool_id: ObjectId,
-) -> Option<(WaylandWindowStatePtr, SmallVec<[StylusEvent; 2]>)> {
-    let modifiers = state.modifiers;
-    let tool = state.tablet_tools.get_mut(&tool_id)?;
-    let Some(window) = tool.window.clone() else {
-        tool.pending_proximity_in = false;
-        tool.pending_proximity_out = false;
-        tool.pending_down = false;
-        tool.pending_up = false;
-        tool.pending_motion = false;
-        tool.pending_axis = false;
-        return None;
-    };
-
+/// Aggregate the tool events received since the previous frame into at most
+/// two input phases and reset the per-frame flags. Proximity loss clears the
+/// latent contact state and surface association; a proximity-in without a
+/// known position emits nothing so it cannot synthesize a hover at (0, 0).
+fn take_tablet_tool_phases(tool: &mut TabletToolState) -> SmallVec<[StylusPhase; 2]> {
     let mut phases = SmallVec::<[StylusPhase; 2]>::new();
     if tool.pending_proximity_out {
         if tool.pending_up {
@@ -2656,7 +2645,9 @@ fn take_tablet_tool_frame(
     } else if tool.pending_up {
         phases.push(StylusPhase::Up);
     } else if tool.pending_proximity_in {
-        phases.push(StylusPhase::Hover);
+        if tool.position_valid {
+            phases.push(StylusPhase::Hover);
+        }
     } else if tool.pending_motion || tool.pending_axis {
         phases.push(if tool.in_contact {
             StylusPhase::Move
@@ -2673,14 +2664,26 @@ fn take_tablet_tool_frame(
     tool.pending_motion = false;
     tool.pending_axis = false;
     if clear_window {
-        tool.in_proximity = false;
+        tool.in_contact = false;
+        tool.position_valid = false;
         tool.window = None;
         tool.pressure = 0.0;
         tool.distance = 0.8;
     }
+    phases
+}
+
+fn take_tablet_tool_frame(
+    state: &mut WaylandClientState,
+    tool_id: ObjectId,
+) -> Option<(WaylandWindowStatePtr, SmallVec<[StylusEvent; 2]>)> {
+    let modifiers = state.modifiers;
+    let tool = state.tablet_tools.get_mut(&tool_id)?;
+    let phases = take_tablet_tool_phases(tool);
     if phases.is_empty() {
         return None;
     }
+    let window = tool.window.clone()?;
 
     let base = StylusEvent {
         phase: phases[0],
@@ -2729,9 +2732,9 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for WaylandClientStatePtr
                 let window = get_window(&mut state, &surface.id());
                 let entry = state.tablet_tools.entry(tool.id()).or_default();
                 entry.window = window;
-                entry.in_proximity = true;
+                entry.position_valid = false;
+                entry.in_contact = false;
                 entry.pending_proximity_in = true;
-                entry.position = Point::default();
                 entry.pressure = 0.0;
                 entry.distance = 0.8;
             }
@@ -2752,6 +2755,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for WaylandClientStatePtr
             zwp_tablet_tool_v2::Event::Motion { x, y } => {
                 let entry = state.tablet_tools.entry(tool.id()).or_default();
                 entry.position = point(px(x as f32), px(y as f32));
+                entry.position_valid = true;
                 entry.pending_motion = true;
             }
             zwp_tablet_tool_v2::Event::Pressure { pressure } => {
@@ -2792,6 +2796,96 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for WaylandClientStatePtr
         }
     }
 
+}
+
+#[cfg(test)]
+mod tablet_tool_tests {
+    use super::*;
+
+    fn collect(tool: &mut TabletToolState) -> Vec<StylusPhase> {
+        take_tablet_tool_phases(tool).into_vec()
+    }
+
+    #[test]
+    fn proximity_in_without_motion_does_not_synthesize_hover() {
+        let mut tool = TabletToolState::default();
+        tool.pending_proximity_in = true;
+        assert!(collect(&mut tool).is_empty());
+        assert!(!tool.pending_proximity_in);
+
+        tool.position_valid = true;
+        tool.pending_motion = true;
+        assert_eq!(collect(&mut tool), vec![StylusPhase::Hover]);
+        assert!(!tool.pending_motion);
+    }
+
+    #[test]
+    fn down_and_up_in_one_frame_emit_both_phases() {
+        let mut tool = TabletToolState::default();
+        tool.pending_down = true;
+        tool.pending_up = true;
+        assert_eq!(
+            collect(&mut tool),
+            vec![StylusPhase::Down, StylusPhase::Up]
+        );
+        assert!(!tool.pending_down && !tool.pending_up);
+    }
+
+    #[test]
+    fn motion_is_move_only_while_in_contact() {
+        let mut tool = TabletToolState::default();
+        tool.pending_motion = true;
+        assert_eq!(collect(&mut tool), vec![StylusPhase::Hover]);
+
+        tool.in_contact = true;
+        tool.pending_motion = true;
+        assert_eq!(collect(&mut tool), vec![StylusPhase::Move]);
+
+        tool.pending_axis = true;
+        assert_eq!(collect(&mut tool), vec![StylusPhase::Move]);
+    }
+
+    #[test]
+    fn proximity_out_lifts_then_clears_latent_state() {
+        let mut tool = TabletToolState::default();
+        tool.in_contact = true;
+        tool.position_valid = true;
+        tool.pressure = 0.75;
+        tool.distance = 0.1;
+        tool.pending_up = true;
+        tool.pending_proximity_out = true;
+        assert_eq!(
+            collect(&mut tool),
+            vec![StylusPhase::Up, StylusPhase::ProximityOut]
+        );
+        assert!(!tool.in_contact);
+        assert!(!tool.position_valid);
+        assert!(tool.window.is_none());
+        assert_eq!(tool.pressure, 0.0);
+        assert_eq!(tool.distance, 0.8);
+        assert!(!tool.pending_proximity_out && !tool.pending_up);
+        // A stale in-contact/axis flag cannot turn the next hover into a move.
+        tool.pending_axis = true;
+        tool.in_contact = false;
+        assert_eq!(collect(&mut tool), vec![StylusPhase::Hover]);
+    }
+
+    #[test]
+    fn eraser_tool_reports_eraser_device() {
+        assert_eq!(
+            tablet_device_for_tool(Some(zwp_tablet_tool_v2::Type::Eraser)),
+            StylusDevice::Eraser
+        );
+        assert_eq!(
+            tablet_device_for_tool(Some(zwp_tablet_tool_v2::Type::Pen)),
+            StylusDevice::Pen
+        );
+        assert_eq!(
+            tablet_device_for_tool(Some(zwp_tablet_tool_v2::Type::Brush)),
+            StylusDevice::Pen
+        );
+        assert_eq!(tablet_device_for_tool(None), StylusDevice::Pen);
+    }
 }
 
 impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
