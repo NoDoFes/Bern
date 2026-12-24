@@ -356,6 +356,17 @@ fn reload_accent() {
         colors.push(("accent_bg_color", rgb(background)));
         colors.push(("accent_color", rgb(text)));
         colors.push(("accent_fg_color", foreground.to_string()));
+        // Breeze/KDE GTK theme aliases for selection and focus decorations.
+        colors.push(("theme_selected_bg_color", rgb(background)));
+        colors.push(("theme_selected_fg_color", foreground.to_string()));
+        colors.push(("theme_selected_bg_color_breeze", rgb(background)));
+        colors.push(("theme_selected_fg_color_breeze", foreground.to_string()));
+        colors.push(("theme_button_decoration_focus_breeze", rgb(text)));
+        colors.push(("theme_button_decoration_hover_breeze", rgb(text)));
+        colors.push(("theme_button_decoration_focus_backdrop_breeze", rgb(text)));
+        colors.push(("theme_button_decoration_hover_backdrop_breeze", rgb(text)));
+        colors.push(("theme_unfocused_selected_bg_color_breeze", rgb(background)));
+        colors.push(("theme_button_foreground_active_breeze", foreground.to_string()));
     }
     let mut css = String::new();
     CUSTOM_PALETTE.with(|palette| {
@@ -371,8 +382,23 @@ fn reload_accent() {
                 "surface.panel" => &["card_bg_color", "view_bg_color"],
                 "surface.raised" => &["popover_bg_color"],
                 "surface.host" => &["headerbar_bg_color"],
-                "accent" => &["accent_bg_color", "accent_color"],
-                "on_accent" => &["accent_fg_color"],
+                "accent" => &[
+                    "accent_bg_color",
+                    "accent_color",
+                    "theme_selected_bg_color",
+                    "theme_selected_bg_color_breeze",
+                    "theme_unfocused_selected_bg_color_breeze",
+                    "theme_button_decoration_focus_breeze",
+                    "theme_button_decoration_hover_breeze",
+                    "theme_button_decoration_focus_backdrop_breeze",
+                    "theme_button_decoration_hover_backdrop_breeze",
+                ],
+                "on_accent" => &[
+                    "accent_fg_color",
+                    "theme_selected_fg_color",
+                    "theme_selected_fg_color_breeze",
+                    "theme_button_foreground_active_breeze",
+                ],
                 "text.primary" => &[
                     "window_fg_color",
                     "card_fg_color",
@@ -395,7 +421,7 @@ fn reload_accent() {
                 gtk::style_context_add_provider_for_display(
                     &display,
                     &provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+                    gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
                 );
             }
             provider
@@ -1163,6 +1189,16 @@ mod tests {
 
 /// Palette values are strict hex pairs; role names cannot inject CSS.
 pub(crate) fn set_palette(value: &str) {
+    if value.trim().is_empty() {
+        watch();
+        CUSTOM_PALETTE.with(|palette| palette.borrow_mut().clear());
+        ACCENT.with(|current| *current.borrow_mut() = None);
+        reload_accent();
+        crate::style::reload();
+        reload_popover_parts();
+        glib::idle_add_local_once(bump);
+        return;
+    }
     let Ok(input) = serde_json::from_str::<
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     >(value) else {

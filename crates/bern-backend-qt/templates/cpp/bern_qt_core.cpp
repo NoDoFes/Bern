@@ -414,6 +414,15 @@ QColor ResolveAccent(Win const* win, bool dark) {
         uint32_t chosen = dark ? d : l;
         if (chosen != 0) return FromRgb24(chosen);
     }
+    // A runtime palette (`WindowSet(palette:)`) or an explicit accent is the
+    // authority while present. An empty runtime palette with
+    // `[theme].dynamic_color` follows the desktop's system accent.
+    bool follows_system = (!win || win->paletteJson.empty()) &&
+                          app && app->catalog.dynamicColor;
+    if (follows_system && qApp) {
+        QColor sys = InitialSystemPalette().color(QPalette::Highlight);
+        if (sys.isValid()) return sys;
+    }
     if (app && app->catalog.brandSeed) {
         auto s = *app->catalog.brandSeed;
         QColor seed(s[0], s[1], s[2]);
@@ -421,7 +430,7 @@ QColor ResolveAccent(Win const* win, bool dark) {
         return seed;
     }
     if (qApp) {
-        QColor sys = QGuiApplication::palette().color(QPalette::Highlight);
+        QColor sys = InitialSystemPalette().color(QPalette::Highlight);
         if (sys.isValid()) return sys;
     }
     return dark ? QColor(0x52, 0x94, 0xE2) : QColor(0x2F, 0x6F, 0xE4);
@@ -437,7 +446,10 @@ QColor ResolveRole(Win const* win, bool dark, std::string_view role) {
 
     QPalette const& sysPal = InitialSystemPalette();
     bool sysPalDark = PaletteLooksDark(sysPal);
-    bool useSysPalette = qApp && (sysPalDark == dark);
+    // A runtime palette is authoritative: never mix roles it does not name with
+    // the desktop's palette. An empty runtime palette follows the system.
+    bool hasRuntimePalette = win && !win->paletteJson.empty();
+    bool useSysPalette = qApp && !hasRuntimePalette && (sysPalDark == dark);
     QPalette pal = useSysPalette ? sysPal : QPalette();
     QColor accent;
     if (win && !win->paletteJson.empty()) {
@@ -658,13 +670,17 @@ void SyncApplicationPalette(Win const* win, bool dark) {
 
     static bool hasLast = false;
     static bool lastDark = false;
+    static bool lastHasRuntimePalette = false;
     static QRgb lastWin = 0, lastPanel = 0, lastText = 0, lastAccent = 0;
+    bool hasRuntimePalette = win && !win->paletteJson.empty();
     bool changed = !hasLast || lastDark != dark ||
+                   lastHasRuntimePalette != hasRuntimePalette ||
                    lastWin != windowBg.rgba() || lastPanel != panelBg.rgba() ||
                    lastText != textFg.rgba() || lastAccent != accent.rgba();
     if (changed) {
         hasLast = true;
         lastDark = dark;
+        lastHasRuntimePalette = hasRuntimePalette;
         lastWin = windowBg.rgba();
         lastPanel = panelBg.rgba();
         lastText = textFg.rgba();
