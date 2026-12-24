@@ -366,7 +366,10 @@ fn reload_accent() {
         colors.push(("theme_button_decoration_focus_backdrop_breeze", rgb(text)));
         colors.push(("theme_button_decoration_hover_backdrop_breeze", rgb(text)));
         colors.push(("theme_unfocused_selected_bg_color_breeze", rgb(background)));
-        colors.push(("theme_button_foreground_active_breeze", foreground.to_string()));
+        colors.push((
+            "theme_button_foreground_active_breeze",
+            foreground.to_string(),
+        ));
     }
     let mut css = String::new();
     CUSTOM_PALETTE.with(|palette| {
