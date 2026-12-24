@@ -272,6 +272,8 @@ pub type Accents = &'static [(u32, (u8, u8, u8), (u8, u8, u8))];
 thread_local! {
     static CUSTOM_PALETTE: RefCell<std::collections::BTreeMap<String, Pair>> = const { RefCell::new(std::collections::BTreeMap::new()) };
     static ACCENT: RefCell<Option<Pair>> = const { RefCell::new(None) };
+    static DYNAMIC_COLOR: Cell<bool> = const { Cell::new(true) };
+    static FALLBACK_ACCENT: Cell<Option<Pair>> = const { Cell::new(None) };
     static ACCENT_CSS: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
     static FONT_FAMILY: RefCell<String> = const { RefCell::new(String::new()) };
     static FONT_CSS: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
@@ -335,7 +337,14 @@ fn colors_sheet(colors: &[(&str, String)], variables: bool) -> String {
 }
 
 fn reload_accent() {
-    let accent = ACCENT.with(|accent| *accent.borrow());
+    let dynamic = DYNAMIC_COLOR.with(|value| value.get());
+    let accent = ACCENT.with(|accent| *accent.borrow()).or_else(|| {
+        if dynamic {
+            None
+        } else {
+            FALLBACK_ACCENT.with(|accent| accent.get())
+        }
+    });
     let rgb = |(r, g, b): (u8, u8, u8)| format!("rgb({r}, {g}, {b})");
     let mut colors: Vec<(&str, String)> = Vec::new();
     if let Some((light, dark)) = accent {
@@ -431,6 +440,29 @@ fn reload_accent() {
         });
         provider.load_from_string(&css);
     });
+}
+
+/// Follow the system accent at runtime (`WindowSet(dynamic_color:)`), or
+/// fall back to the application's neutral accent when disabled.
+pub(crate) fn set_dynamic_color(enabled: bool) {
+    watch();
+    let changed = DYNAMIC_COLOR.with(|value| value.replace(enabled) != enabled);
+    if changed {
+        reload_accent();
+        crate::style::reload();
+        reload_popover_parts();
+        glib::idle_add_local_once(bump);
+    }
+}
+
+pub(crate) fn set_fallback_accent(accent: Pair) {
+    let changed = FALLBACK_ACCENT.with(|value| value.replace(Some(accent)) != Some(accent));
+    if changed && !DYNAMIC_COLOR.with(|value| value.get()) {
+        reload_accent();
+        crate::style::reload();
+        reload_popover_parts();
+        glib::idle_add_local_once(bump);
+    }
 }
 
 /// Show the accent of `variant` from `accents`, or the system's.

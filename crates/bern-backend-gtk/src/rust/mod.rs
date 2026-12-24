@@ -273,6 +273,7 @@ impl<'a> Generator<'a> {
         if windows.accent.is_none()
             && windows.appearance.is_none()
             && windows.palette.is_none()
+            && windows.dynamic_color.is_none()
             && windows.icon.is_none()
             && windows.font_family.is_none()
         {
@@ -342,6 +343,29 @@ impl<'a> Generator<'a> {
                     .as_ref()
                     .map(|expr| format!("|c: &b::Ctx| {}", self.expr(expr)))
             )
+        ));
+        out.line(format!(
+            "dynamic_color: {},",
+            some(
+                windows
+                    .dynamic_color
+                    .as_ref()
+                    .map(|expr| format!("|c: &b::Ctx| {}", self.expr(expr)))
+            )
+        ));
+        out.line(format!(
+            "dynamic_color_default: {},",
+            self.app.theme.dynamic_color
+        ));
+        let fallback = self
+            .app
+            .theme
+            .brand_seed
+            .map(|seed| (seed.red, seed.green, seed.blue))
+            .unwrap_or((0xEA, 0xEA, 0xEA));
+        out.line(format!(
+            "fallback_accent: (({}, {}, {}), ({}, {}, {})),",
+            fallback.0, fallback.1, fallback.2, fallback.0, fallback.1, fallback.2
         ));
         out.line(format!(
             "appearance: {},",

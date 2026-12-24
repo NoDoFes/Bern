@@ -1812,6 +1812,7 @@ fn player_state(
             || [
                 &windows.accent,
                 &windows.palette,
+                &windows.dynamic_color,
                 &windows.appearance,
                 &windows.icon,
                 &windows.font_family,

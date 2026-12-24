@@ -415,10 +415,13 @@ QColor ResolveAccent(Win const* win, bool dark) {
         if (chosen != 0) return FromRgb24(chosen);
     }
     // A runtime palette (`WindowSet(palette:)`) or an explicit accent is the
-    // authority while present. An empty runtime palette with
-    // `[theme].dynamic_color` follows the desktop's system accent.
-    bool follows_system = (!win || win->paletteJson.empty()) &&
-                          app && app->catalog.dynamicColor;
+    // authority while present. With an empty runtime palette, the compile-time
+    // `[theme].dynamic_color` and optional `WindowSet(dynamic_color:)` decide
+    // whether the desktop's system accent is followed.
+    bool dynamicColor = win && win->dynamicColorBound
+        ? win->dynamicColorActive
+        : (app && app->catalog.dynamicColor);
+    bool follows_system = (!win || win->paletteJson.empty()) && dynamicColor;
     if (follows_system && qApp) {
         QColor sys = InitialSystemPalette().color(QPalette::Highlight);
         if (sys.isValid()) return sys;
@@ -449,7 +452,8 @@ QColor ResolveRole(Win const* win, bool dark, std::string_view role) {
     // A runtime palette is authoritative: never mix roles it does not name with
     // the desktop's palette. An empty runtime palette follows the system.
     bool hasRuntimePalette = win && !win->paletteJson.empty();
-    bool useSysPalette = qApp && !hasRuntimePalette && (sysPalDark == dark);
+    bool dynamicDisabled = win && win->dynamicColorBound && !win->dynamicColorActive;
+    bool useSysPalette = qApp && !hasRuntimePalette && !dynamicDisabled && (sysPalDark == dark);
     QPalette pal = useSysPalette ? sysPal : QPalette();
     QColor accent;
     if (win && !win->paletteJson.empty()) {
@@ -671,16 +675,22 @@ void SyncApplicationPalette(Win const* win, bool dark) {
     static bool hasLast = false;
     static bool lastDark = false;
     static bool lastHasRuntimePalette = false;
+    static bool lastDynamicActive = true;
     static QRgb lastWin = 0, lastPanel = 0, lastText = 0, lastAccent = 0;
     bool hasRuntimePalette = win && !win->paletteJson.empty();
+    bool dynamicActive = win && win->dynamicColorBound
+        ? win->dynamicColorActive
+        : (app && app->catalog.dynamicColor);
     bool changed = !hasLast || lastDark != dark ||
                    lastHasRuntimePalette != hasRuntimePalette ||
+                   lastDynamicActive != dynamicActive ||
                    lastWin != windowBg.rgba() || lastPanel != panelBg.rgba() ||
                    lastText != textFg.rgba() || lastAccent != accent.rgba();
     if (changed) {
         hasLast = true;
         lastDark = dark;
         lastHasRuntimePalette = hasRuntimePalette;
+        lastDynamicActive = dynamicActive;
         lastWin = windowBg.rgba();
         lastPanel = panelBg.rgba();
         lastText = textFg.rgba();

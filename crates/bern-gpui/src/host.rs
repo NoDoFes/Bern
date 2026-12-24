@@ -1083,6 +1083,7 @@ pub(crate) fn install_test_host(engine: Vec<Value>) {
         expanded_below: None,
         brand_seed: None,
         dynamic_color: false,
+        dynamic_color_binding: None,
         accent: None,
         palette: None,
         font_family: None,

@@ -456,7 +456,18 @@ impl Ctx {
             })
             .collect();
         let win = Win::new(0, 0, Rc::from(scope), drafts, (0.0, 0.0), None);
-        let dynamic = if def.dynamic_color {
+        let probe = Self::root(
+            crate::theme::of(false, None),
+            (None, None),
+            Rc::clone(&win),
+            scope,
+            None,
+        );
+        let follow_system = def.dynamic_color
+            && def
+                .dynamic_color_binding
+                .is_none_or(|binding| binding(&probe));
+        let dynamic = if follow_system {
             crate::dynamic_color::seeds()
         } else {
             crate::dynamic_color::Seeds::default()

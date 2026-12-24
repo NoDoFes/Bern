@@ -892,6 +892,7 @@ fn window_catalog(
         windows,
         accent: root.expr("accent").cloned(),
         palette: root.expr("palette").cloned(),
+        dynamic_color: root.expr("dynamic_color").cloned(),
         appearance: root.expr("appearance").cloned(),
         icon: root.expr("icon").cloned(),
         font_family: root.expr("font_family").cloned(),
@@ -2147,6 +2148,15 @@ fn check_accent_and_appearance(
         diagnostics.push(
             Diagnostic::error("`palette` is a text binding containing semantic color pairs")
                 .at(root.source.clone()),
+        );
+    }
+    if catalog
+        .dynamic_color
+        .as_ref()
+        .is_some_and(|value| value.ty != Type::Bool)
+    {
+        diagnostics.push(
+            Diagnostic::error("`dynamic_color` is a true/false binding").at(root.source.clone()),
         );
     }
     if catalog

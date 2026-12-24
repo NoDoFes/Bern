@@ -5153,6 +5153,34 @@ fn runtime_palette_requires_text_and_is_optional() {
 }
 
 #[test]
+fn runtime_dynamic_color_requires_bool_and_is_optional() {
+    let plain = wrap("Spacer");
+    assert!(
+        compile_ui(&plain)
+            .unwrap()
+            .app
+            .windows
+            .dynamic_color
+            .is_none()
+    );
+    let source = |binding: &str| {
+        plain.replace(
+            "WindowSet(handle: AppWindows, primary: main)",
+            &format!("WindowSet(handle: AppWindows, primary: main, dynamic_color: {binding})"),
+        )
+    };
+    let compiled = compile_ui(&source("app.count > 0")).unwrap();
+    assert_eq!(compiled.app.windows.dynamic_color.unwrap().ty, Type::Bool);
+    let errors = compile_ui(&source("app.title")).err().unwrap();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("must be bool")),
+        "{errors:?}"
+    );
+}
+
+#[test]
 fn window_set_font_family_accepts_static_and_dynamic_text() {
     let plain = wrap("Spacer");
     assert!(
