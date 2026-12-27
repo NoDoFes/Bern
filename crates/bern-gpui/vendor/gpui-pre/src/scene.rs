@@ -1552,9 +1552,9 @@ mod tests {
 }
 
 #[cfg(test)]
-mod tests {
+mod layered_paint_tests {
     use super::*;
-    use crate::size;
+    use crate::{point, size};
 
     fn scaled_bounds(x: f32, y: f32, width: f32, height: f32) -> Bounds<ScaledPixels> {
         Bounds {

@@ -679,6 +679,13 @@ features = [
     "Win32_System_WindowsProgramming",
 ]
 
+[dev-dependencies]
+futures-concurrency = "7.7.1"
+http_client = { package = "gpui-pre-http-client", version = "=0.3.16", features = ["test-support"] }
+postage = { version = "0.5", features = ["blocking"] }
+proptest = { version = "1", features = ["attr-macro"] }
+web-time = "1.1.0"
+
 [lints.cargo]
 unused_dependencies = "allow"
 
