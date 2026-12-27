@@ -7336,6 +7336,8 @@ impl Window {
             self.pending_modifier.saw_other_input = true;
             keystroke = Some(key_down_event.keystroke.clone());
             if key_down_event.keystroke.key_char.is_some()
+                && !key_down_event.is_held
+                && self.focused_text_input.is_some()
                 && matches!(
                     cx.cursor_hide_mode,
                     CursorHideMode::OnTyping | CursorHideMode::OnTypingAndAction
@@ -7779,6 +7781,7 @@ impl Window {
         if !cx.propagate_event
             && cx.cursor_hide_mode == CursorHideMode::OnTypingAndAction
             && self.last_input_was_keyboard()
+            && self.focused_text_input.is_some()
         {
             cx.platform.hide_cursor_until_mouse_moves();
         }

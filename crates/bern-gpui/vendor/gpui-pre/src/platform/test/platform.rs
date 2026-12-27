@@ -789,7 +789,9 @@ impl Platform for TestPlatform {
         *self.cursor_hidden.lock() = hidden;
     }
 
-    fn hide_cursor_until_mouse_moves(&self) {}
+    fn hide_cursor_until_mouse_moves(&self) {
+        *self.cursor_hidden.lock() = true;
+    }
 
     fn is_cursor_visible(&self) -> bool {
         !*self.cursor_hidden.lock()

@@ -2197,4 +2197,113 @@ mod tests {
         cx.simulate_keystrokes("ctrl-b [");
         test.update(cx, |test, _| assert_eq!(test.text.borrow().as_str(), "["))
     }
+
+    #[crate::test]
+    fn test_canvas_shortcuts_do_not_hide_cursor_without_text_focus(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.bind_keys([
+                KeyBinding::new("v", TestAction, Some("Terminal")),
+                KeyBinding::new("ctrl-v", TestAction, Some("Terminal")),
+            ]);
+        });
+
+        // Non-text focus (e.g. canvas pan/tool shortcuts): neither typing-like
+        // keydowns, held repeats, nor resolved actions may hide the cursor.
+        let action_count = Rc::new(Cell::new(0));
+        let (view, cx) = cx.add_window_view(|_, cx| PendingInputTestView {
+            focus_handle: cx.focus_handle(),
+            action_count: action_count.clone(),
+            secondary_action_count: Rc::new(Cell::new(0)),
+        });
+        let focus_handle = view.read_with(cx, |view, _| view.focus_handle.clone());
+        cx.update(|window, cx| {
+            window.focus(&focus_handle, cx);
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            for is_held in [false, true] {
+                cx.platform.set_cursor_hidden(false);
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: Keystroke {
+                            modifiers: Modifiers::none(),
+                            key: "space".into(),
+                            key_char: Some(" ".into()),
+                        },
+                        is_held,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+                assert!(
+                    cx.platform.is_cursor_visible(),
+                    "space key (is_held={is_held}) must not hide the cursor without text focus"
+                );
+            }
+        });
+
+        cx.update(|_, cx| cx.platform.set_cursor_hidden(false));
+        cx.simulate_keystrokes("v");
+        assert_eq!(action_count.get(), 1);
+        assert!(
+            cx.update(|_, cx| cx.platform.is_cursor_visible()),
+            "tool shortcut actions must not hide the cursor without text focus"
+        );
+
+        // With a real focused text input, the legacy auto-hide behavior stays
+        // in place for fresh typing and keyboard actions.
+        let (text_view, cx) = cx.add_window_view(|_, cx| PendingTextInputTestView::new(cx));
+        let text_focus = text_view.read_with(cx, |view, _| view.focus_handle.clone());
+        cx.update(|window, cx| {
+            window.focus(&text_focus, cx);
+            window.activate_window();
+            window.draw(cx).clear(cx);
+
+            cx.platform.set_cursor_hidden(false);
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: Keystroke {
+                        modifiers: Modifiers::none(),
+                        key: "space".into(),
+                        key_char: Some(" ".into()),
+                    },
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            assert!(
+                !cx.platform.is_cursor_visible(),
+                "fresh typing in a focused text input should hide the cursor"
+            );
+
+            cx.platform.set_cursor_hidden(false);
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: Keystroke {
+                        modifiers: Modifiers::none(),
+                        key: "space".into(),
+                        key_char: Some(" ".into()),
+                    },
+                    is_held: true,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            assert!(
+                cx.platform.is_cursor_visible(),
+                "held key repeats should not re-hide the cursor"
+            );
+        });
+
+        cx.update(|_, cx| cx.platform.set_cursor_hidden(false));
+        cx.simulate_keystrokes("ctrl-v");
+        assert_eq!(
+            text_view.read_with(cx, |view, _| view.action_count.get()),
+            1
+        );
+        assert!(
+            cx.update(|_, cx| !cx.platform.is_cursor_visible()),
+            "keyboard actions in a focused text input should still hide the cursor"
+        );
+    }
 }
